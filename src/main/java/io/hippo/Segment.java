@@ -49,7 +49,6 @@ class Segment {
             byte b1 = nextValBuffer.get(0);
             byte b2 = nextValBuffer.get(1);
             nextValBuffer.rewind();
-            IO.println(i + ": " + b1 + ", " + b2);
             if (b1 != checksumBytes[i] && b2 != checksumBytes[i + 1]) {
                 checksumBytes[i] = b1;
                 checksumBytes[i + 1] = b2;
