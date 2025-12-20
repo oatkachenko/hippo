@@ -3,23 +3,29 @@ package io.hippo;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.time.Instant;
-import java.util.StringJoiner;
 
-public class Segment {
+class Segment {
+    // Default size of a block in the Heap segment file.
     public final static int BLOCK_SIZE = 8192;
+    // In the Heap segment file, the checksums are stored at the bytes [8..9] of each block.
     public static final int CHECKSUM_OFFSET = 8;
-
+    // File channel to read from the Heap segment file
     private final FileChannel fc;
-    byte[] checksumBytes = new byte[0];
+    // Array of checksum bytes, for each block allocated 2 bytes.
+    // So the array size is numberOfBlocks * 2.
+    private byte[] checksumBytes = new byte[0];
 
+    // File channel should stay open until the JVM exits.
     public Segment(FileChannel fc) {
         this.fc = fc;
     }
 
-    public Diff readChecksums() {
+    /**
+     * Reads checksums from the segment file and returns statistics about changes.
+     */
+    public SegmentStatistics readChecksums() {
         try {
-            int sizeBlocks = checksumBytes.length / 2;
+            int sizeBlocks = getSizeBlocks();
             int added = 0, removed = 0;
             int fileSizeBlocks = Math.toIntExact(fc.size() / BLOCK_SIZE);
             if (fileSizeBlocks != sizeBlocks) {
@@ -27,27 +33,33 @@ public class Segment {
                 removed = Math.max(0, sizeBlocks - fileSizeBlocks);
                 checksumBytes = resize(checksumBytes, fileSizeBlocks * 2);
             }
-            Diff diff = new Diff(fileSizeBlocks, added, removed);
-            read(diff);
-            return diff;
+            SegmentStatistics segmentStatistics = new SegmentStatistics(fileSizeBlocks, added, removed);
+            read(segmentStatistics);
+            return segmentStatistics;
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
     }
 
-    private void read(Diff diff) throws IOException {
-        ByteBuffer nextVal = ByteBuffer.allocate(2);
-        int sizeBlocks = checksumBytes.length / 2;
+    private void read(SegmentStatistics segmentStatistics) throws IOException {
+        ByteBuffer nextValBuffer = ByteBuffer.allocate(2);
+        int sizeBlocks = getSizeBlocks();
         for (int i = 0; i < sizeBlocks; i++) {
-            readChecksum(fc, nextVal, i);
-            byte b1 = nextVal.get(0);
-            byte b2 = nextVal.get(1);
+            readChecksum(fc, nextValBuffer, i);
+            byte b1 = nextValBuffer.get(0);
+            byte b2 = nextValBuffer.get(1);
+            nextValBuffer.rewind();
+            IO.println(i + ": " + b1 + ", " + b2);
             if (b1 != checksumBytes[i] && b2 != checksumBytes[i + 1]) {
                 checksumBytes[i] = b1;
                 checksumBytes[i + 1] = b2;
-                diff.setModified(i);
+                segmentStatistics.setModified(i);
             }
         }
+    }
+
+    private int getSizeBlocks() {
+        return checksumBytes.length / 2;
     }
 
     private static void readChecksum(FileChannel fc, ByteBuffer target, int blk) throws IOException {
@@ -59,55 +71,5 @@ public class Segment {
         int minSize = Math.min(arr.length, newSize);
         System.arraycopy(arr, 0, resized, 0, minSize);
         return resized;
-    }
-
-    public static class Diff {
-        byte[] data;
-        int added, modified, removed;
-
-        public Diff(int sizeBlocks, int added, int removed) {
-            data = new byte[sizeBlocks];
-            this.added = added;
-            this.removed = removed;
-        }
-
-        public boolean containsChanges() {
-            return added > 0 || removed > 0 || modified > 0;
-        }
-
-        public byte[] toBinaryEvent() {
-            // 0,4 - added
-            // 4,8 - removed
-            // 8,12 - modified
-            // 12... - modified block indexes (int32)
-            ByteBuffer event = ByteBuffer.allocate(12 + modified * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-            event.putInt(0, added);
-            event.putInt(4, removed);
-            event.putInt(8, modified);
-            for (int i = 0, j = 0; i < data.length && j < modified; i++)
-                if (data[i] == 1)
-                    event.putInt(12 + j++ * 4, i);
-            return event.array();
-        }
-
-        void setModified(int blockIdx) {
-            modified++;
-            data[blockIdx] = (byte) 1;
-        }
-
-        @Override
-        public String toString() {
-            StringJoiner sj = new StringJoiner("\n");
-            sj.add(Instant.now().toString());
-            for (int i = 0; i < data.length; i++)
-                if (data[i] == 1)
-                    sj.add("Block " + i + ": changed");
-            if (added > 0)
-                sj.add("Block(s) added: [" + (data.length - added) + " - " + (data.length - 1) + "]");
-            if (removed > 0)
-                sj.add("Block(s) removed: [" + (data.length) + " - " + (data.length - 1 + removed) + "]");
-            sj.add("----------------------------");
-            return sj.toString();
-        }
     }
 }
