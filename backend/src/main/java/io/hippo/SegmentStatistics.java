@@ -18,19 +18,21 @@ class SegmentStatistics {
         return added > 0 || removed > 0 || modified > 0;
     }
 
-    public byte[] toBinaryEvent() {
-        // 0,4 - added
-        // 4,8 - removed
-        // 8,12 - modified
-        // 12... - modified block indexes (int32)
-        ByteBuffer event = ByteBuffer.allocate(12 + modified * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        event.putInt(0, added);
-        event.putInt(4, removed);
-        event.putInt(8, modified);
+    public ByteBuffer toBinaryEvent() {
+        // 0,4 - total blocks
+        // 4,8 - added
+        // 8,12 - removed
+        // 12,16 - modified
+        // 16... - modified block indexes (int32)
+        ByteBuffer event = ByteBuffer.allocate(16 + modified * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        event.putInt(0, modifiedFlags.length);
+        event.putInt(4, added);
+        event.putInt(8, removed);
+        event.putInt(12, modified);
         for (int i = 0, j = 0; i < modifiedFlags.length && j < modified; i++)
             if (modifiedFlags[i] == 1)
-                event.putInt(12 + j++ * 4, i);
-        return event.array();
+                event.putInt(16 + j++ * 4, i);
+        return event;
     }
 
     public void setModified(int blockIdx) {

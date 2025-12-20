@@ -26,7 +26,7 @@ public class Main {
             SegmentStatistics statistics = segment.readChecksums();
             if (statistics.containsChanges()) {
 //                IO.println(statistics);
-                webServer.broadcastSegmentIoStatistic(statistics.toString());
+                webServer.broadcastSegmentIoStatistic(statistics.toBinaryEvent());
             }
             Thread.sleep(DEFAULT_DELAY_MILLI);
         }
